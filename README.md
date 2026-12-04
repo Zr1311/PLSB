@@ -86,6 +86,14 @@ Each run starts from BAM and VCF, extracts fragments, constructs the SNP graph, 
 
 The QHap evaluator chooses haplotype orientation separately for each metric within each phase set. HE counts mismatched sites and SE counts contiguous runs of disagreement. The chromosome-wide denominators are 28,656 and 28,655. End-to-end time is the sum of fragment extraction and complete phasing time, averaged over the two executions. Evaluation is timed separately. See the [workflow results](results/chr22_workflows.csv) and the component-level results for the [original](results/chr22_iterative_components.csv) and [single-pass](results/chr22_singlepass_components.csv) workflows.
 
+The [four phased VCFs from the T4 runs](results/chr22_phased) allow independent evaluation of Table 3. For example:
+
+```bash
+python qhap/01_original_workflow/PLbSB/QHap/metrics/evaluate.py --phased results/chr22_phased/iterative_PLbSB.vcf.gz --truth data/chr22/chr22.phased_snps.vcf.gz --chrom chr22 --truth-gt-mode gt --output outputs/iterative-plbsb-evaluation.json
+```
+
+In an end-to-end check on an RTX 5060 Laptop GPU at seed 666, both single-pass runs reproduced the T4 phased VCFs byte for byte. The original iterative workflow draws its initial positions and momenta on the GPU. For seven of the eight initial components, their checksums differed between the RTX 5060 and T4 runs despite identical graphs and seeds. Both iterative runs on the RTX 5060 yielded HE = 7,581 and SE = 2. The table above reports the T4 measurements.
+
 ## Sources
 
 - The ballistic and discrete baselines follow Goto et al. [High-performance combinatorial optimization based on classical mechanics](https://doi.org/10.1126/sciadv.abe7953).
