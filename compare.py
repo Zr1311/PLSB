@@ -29,7 +29,7 @@ from scipy.sparse import csr_matrix
 
 
 # Keep project paths and externally supplied reference values in one place.
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parent
 TEST_DATA_DIR = PROJECT_ROOT / "data/benchmarks"
 RESULTS_DIR = PROJECT_ROOT / "outputs/benchmark"
 ALGORITHM_FILES = {

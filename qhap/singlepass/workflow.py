@@ -6,29 +6,15 @@ from pathlib import Path
 import platform
 import sys
 import time
-from types import SimpleNamespace
 import numpy as np
 import scipy
 from scipy.sparse import save_npz
 import torch
-from .phasing_io import edges_to_sparse_matrix, save_phased_vcf
+from qhap.phasing_io import edges_to_sparse_matrix, save_phased_vcf
 from .prefix_refinement import refine_prefixes
 from solvers import PLSB, SB
-from .coupling_product import coupling_product
-
-
-class PhasingBSB(SB.BSB):
-    def _matmul_torch(self, value):
-        if self._dense_J is not None:
-            return super()._matmul_torch(value)
-        return coupling_product(self.J, value)
-
-
-class PhasingPLBSB(PLSB.PLBSB):
-    def matmul_torch(self, value):
-        if self._dense_J is not None:
-            return super().matmul_torch(value)
-        return coupling_product(self.J, value)
+from .bSB.solver import create_solver as create_bsb
+from .PLbSB.solver import create_solver as create_plbsb
 
 
 def write_json(path, value):
@@ -59,17 +45,9 @@ def solve_partition(matrix, n_iter, batch_size, solve_seed, backend, method):
     started = time.perf_counter()
     pilot_seconds = 0.0
     if method == 'bSB':
-        args = SimpleNamespace(dt=None, n_iter=n_iter, backend=backend, device=None,
-                               no_cuda_graph=False, seed=solve_seed, xi=None, mode='bSB')
-        dt = SB.select_dt(matrix, None, args, solver_class=PhasingBSB)
-        if backend == 'gpu':
-            torch.cuda.synchronize()
-        pilot_seconds = time.perf_counter()-started
-        solver = PhasingBSB(matrix, n_iter=n_iter, batch_size=batch_size, dt=dt,
-                     backend=backend+'-float32', seed=solve_seed)
+        solver, pilot_seconds = create_bsb(matrix, n_iter, batch_size, solve_seed, backend, started)
     else:
-        solver = PhasingPLBSB(matrix, n_iter=n_iter, batch_size=batch_size,
-                              backend=backend+'-float32', seed=solve_seed)
+        solver = create_plbsb(matrix, n_iter, batch_size, solve_seed, backend)
     solver.update()
     cuts = as_numpy(solver.calc_cut()).reshape(-1)
     selected = int(np.argmax(cuts))

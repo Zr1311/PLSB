@@ -1,7 +1,6 @@
 """Seed, run and score one bSB or PLbSB partition in an iterative QHap round."""
 import hashlib
 import json
-import math
 from pathlib import Path
 import time
 
@@ -9,47 +8,9 @@ import numpy as np
 from scipy.sparse import csr_matrix
 import torch
 
-from . import iterative_dynamics
-from .coupling_product import coupling_product
-
-
-FIXED_PHASE_LEADS = (0.0, 0.005, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0)
-
-def fixed_phase_portfolio(batch_size):
-    batch_size = int(batch_size)
-    if batch_size < 1:
-        raise ValueError('batch_size must be positive')
-    if batch_size == 1:
-        return (0.1,)
-    if batch_size == 2:
-        return (0.0, 0.1)
-    if batch_size == 3:
-        return (0.0, 0.005, 0.1)
-    return FIXED_PHASE_LEADS[:batch_size]
-
-def validate_rule(config):
-    if set(config) != {'rule', 'scale'} or config['rule'] != 'fixed_scaled':
-        raise ValueError('Expected a fixed_scaled rule and scale')
-    if config['scale'] not in {0.001, 0.01, 0.1, 1.0}:
-        raise ValueError('Scale is outside the declared range study')
-    return dict(config)
-
-def automatic_tau(matrix, xi, n_iter, config, dt=1., batch_size=128):
-    validate_rule(config)
-    if not math.isfinite(float(xi)) or xi <= 0. or not math.isfinite(float(dt)) or dt <= 0.:
-        raise ValueError('xi and dt must be finite and positive')
-    levels = np.asarray(np.asarray(fixed_phase_portfolio(batch_size), dtype=np.float64) * config['scale'], dtype=np.float32)
-    # Match configure_phase_lead in the source PLSB.py, including contiguous groups.
-    indices = np.minimum((np.arange(batch_size) * levels.size) // batch_size, levels.size - 1)
-    tau = levels[indices].astype(np.float64)
-    return tau, {'rule': 'fixed_scaled', 'scale': float(config['scale']), 'xi': float(xi), 'dt': float(dt),
-                 'n_iter': int(n_iter), 'batch_size': int(batch_size),
-                 'portfolio_levels': levels.astype(float).tolist(),
-                 'portfolio_indices': indices.tolist(), 'tau': tau.tolist(),
-                 'assignment': 'contiguous equal groups, as in original PLSB',
-                 'constant_across_steps': True, 'constant_across_batch': False,
-                 'independent_of_graph_and_outer_round': True,
-                 'uses_truth_or_archived_solution': False}
+from qhap.coupling_product import coupling_product
+from .bSB import solver as bsb
+from .PLbSB import solver as plbsb
 
 
 _BSB_SOURCE_SHA256 = None
@@ -65,9 +26,9 @@ def resolve_options(solver='bsb', batch_size=None, seed=None, journal=None, tau_
     rule = None
     if tau_rule:
         rule = json.loads(Path(tau_rule).read_text(encoding='utf-8'))
-        rule = validate_rule(rule)
+        rule = plbsb.validate_rule(rule)
     if solver == 'plbsb' and rule is None:
-        rule = {'rule': 'fixed_scaled', 'scale': 0.001}
+        rule = {'rule': 'fixed_scaled', 'scale': plbsb.DEFAULT_TAU_SCALE}
     if solver == 'bsb' and rule is not None:
         raise ValueError('The bSB baseline has no lead time')
     return {'solver': solver, 'batch_size': batch_size, 'seed': seed,
@@ -137,7 +98,7 @@ def solve_partition(matrix, n_iter, batch_size, device, options,
         torch.cuda.synchronize()
     started = time.perf_counter()
     if _BSB_SOURCE_SHA256 is None:
-        _BSB_SOURCE_SHA256 = hashlib.sha256(Path(iterative_dynamics.__file__).read_bytes()).hexdigest()
+        _BSB_SOURCE_SHA256 = hashlib.sha256(Path(bsb.__file__).read_bytes()).hexdigest()
     record["bsb_source_sha256"] = _BSB_SOURCE_SHA256
     if solve_seed is not None:
         torch.manual_seed(solve_seed)
@@ -152,11 +113,11 @@ def solve_partition(matrix, n_iter, batch_size, device, options,
     if not torch.isfinite(xi).item():
         raise FloatingPointError("Upstream bSB row-sum normalization is non-finite")
     coupling = coupling.to_sparse_csr()
-    solver_type, extra = iterative_dynamics.SB, {}
+    solver_type, extra = bsb.SB, {}
     if solver_name == 'plbsb':
-        tau, metadata = automatic_tau(matrix, float(xi.item()), int(n_iter), options['tau_rule'],
-                                      batch_size=int(batch_size))
-        solver_type, extra = iterative_dynamics.PLbSB, {'tau': tau}
+        tau, metadata = plbsb.automatic_tau(matrix, float(xi.item()), int(n_iter),
+                                           options['tau_rule'], batch_size=int(batch_size))
+        solver_type, extra = plbsb.PLbSB, {'tau': tau}
         record['tau_calculation'] = metadata
     solver = solver_type(coupling, n_iter=n_iter, xi=xi, dt=1.,
                          batch_size=batch_size, device=device, **extra)

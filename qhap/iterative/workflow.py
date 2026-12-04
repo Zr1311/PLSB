@@ -6,8 +6,8 @@ import time
 import numpy as np
 import torch
 
-from .iterative_solver import solve_partition
-from .phasing_io import edges_to_sparse_matrix, save_phased_vcf
+from .partition import solve_partition
+from qhap.phasing_io import edges_to_sparse_matrix, save_phased_vcf
 from .phasing_post_processing import apply_phasing_post_processing
 
 

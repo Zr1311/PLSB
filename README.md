@@ -21,27 +21,29 @@ python -m pip install numba==0.68.1 networkx==3.6.1 pysam==0.24.1 pyfaidx==0.9.0
 
 ## Run Max-Cut and QUBO benchmarks
 
-Run PLbSB on one Max-Cut instance, then use the comparison driver for all six solvers.
+Test instances are in `data/benchmarks/`. Run a single solver directly or use `compare.py` at the repository root to compare all six.
 
 ```bash
 python solvers/PLSB.py data/benchmarks/gset_benchmark/G2 --variant PLbSB --backend cpu --n-iter 30 --batch-size 8
-python benchmarks/compare.py --instances G1 bqp50-1 --backend cpu --runs 1 --n-iter 30 --batch-size 8 --output-dir outputs/quick
-python benchmarks/compare.py --main-table --backend gpu --output-dir outputs/table1
+python compare.py --instances G1 bqp50-1 --backend cpu --runs 1 --n-iter 30 --batch-size 8 --output-dir outputs/quick
+python compare.py --main-table --backend gpu --output-dir outputs/table1
 ```
 
 The `--main-table` command selects the 31 instances in Table 1. Omit it to run all 132. Use `--algorithms` to select solvers, for example `--algorithms bSB PLbSB`. The default budget is 100 runs with 128 trajectories and 10,000 nominal iterations per run. The driver writes CSV and Excel files in `--output-dir`. The included [instance catalog](data/benchmark_targets.csv) gives the objective direction and target for each instance. Beasley inputs use the minimization convention.
 
 ## Run HG002 chromosome 22 phasing
 
-Restore the indexed BAM, then choose a workflow and solver. Use a new output directory for each command.
+Restore the indexed BAM, then run the entry point for the workflow and solver you want. Use a new output directory for each run.
 
 ```bash
 python qhap/fetch_chr22.py
-python qhap/run.py --workflow iterative --solver bSB --output outputs/iterative-bsb
-python qhap/run.py --workflow singlepass --solver PLbSB --output outputs/singlepass-plbsb
+python qhap/iterative/bSB/run.py --output outputs/iterative-bsb
+python qhap/iterative/PLbSB/run.py --output outputs/iterative-plbsb
+python qhap/singlepass/bSB/run.py --output outputs/singlepass-bsb
+python qhap/singlepass/PLbSB/run.py --output outputs/singlepass-plbsb
 ```
 
-Both workflows accept `bSB` or `PLbSB`. The iterative workflow keeps QHap-fast’s outer rounds and fragment-based correction. The single-pass workflow solves each component once and refines the partition using genomic-prefix flips. Defaults are `--seed 666 --batch-size 128 --threads 8`. To run all four combinations twice, use `python qhap/run.py --repeats 2 --output outputs/chr22-all`.
+Each solver directory contains its entry point (`run.py`) and solver implementation (`solver.py`). The iterative workflow keeps QHap-fast’s outer rounds and fragment-based correction. The single-pass workflow solves each component once and refines the partition using genomic-prefix flips. Defaults are `--seed 666 --batch-size 128 --threads 8`. To run all four combinations twice, use `python qhap/run.py --repeats 2 --output outputs/chr22-all`.
 
 Each run writes `phasing_output/phased.vcf`, timings in `result.json`, and `evaluation.json` when a truth VCF is supplied. The bundled dataset includes its truth VCF. For your own inputs, pass `--bam`, `--vcf` and optionally `--truth` and `--chrom`. See `python qhap/run.py --help` for all options.
 

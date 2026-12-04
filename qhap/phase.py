@@ -49,7 +49,7 @@ def main():
     start = time.perf_counter()
     if args.workflow == "iterative":
         from .iterative import process_blocks
-        from .iterative_solver import resolve_options
+        from .iterative.partition import resolve_options
 
         options = resolve_options(solver=args.solver.lower(), batch_size=args.batch_size,
                                   seed=args.seed, journal=output / "solver.jsonl", tau_rule=args.tau_rule)

@@ -98,10 +98,14 @@ def run_one(args, workflow, solver, output):
     print(f"{workflow} / {solver}: {output}", flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workflow", choices=WORKFLOWS, help="Default: run both workflows.")
-    parser.add_argument("--solver", choices=SOLVERS, help="Default: run both solvers.")
+def main(*, workflow=None, solver=None):
+    description = __doc__ if workflow is None else f"Run the {workflow} SNP-based QHap workflow with {solver}."
+    parser = argparse.ArgumentParser(description=description)
+    if workflow is None:
+        parser.add_argument("--workflow", choices=WORKFLOWS, help="Default: run both workflows.")
+        parser.add_argument("--solver", choices=SOLVERS, help="Default: run both solvers.")
+    else:
+        parser.set_defaults(workflow=workflow, solver=solver)
     parser.add_argument("--output", type=Path, help="New directory for this run or set of runs.")
     parser.add_argument("--vcf", type=Path, help="Input VCF (.vcf or .vcf.gz).")
     inputs = parser.add_mutually_exclusive_group()
@@ -172,7 +176,7 @@ def main():
                     hashes.add(hashlib.file_digest(stream, "sha256").hexdigest())
         if len(hashes) > 1:
             raise RuntimeError(f"Repeat VCFs differ for {workflow} / {solver}")
-        entry = dict(workflow=workflow, method=solver, comparison=comparison, code_dir=str(QHAP),
+        entry = dict(workflow=workflow, method=solver, comparison=comparison, code_dir=str(QHAP / workflow / solver),
                      runs=runs, vcf_sha256=next(iter(hashes), None))
         if workflow == "singlepass":
             index.setdefault("graph_source", runs[0] + "/phasing_output/graphs")
