@@ -1,0 +1,158 @@
+"""Optional, recorded solver substitution for the upstream fast SNP pipeline.
+
+The upstream graph, outer rounds, convergence rule, and post-processing stay in
+BSB_get_haplotype_fast.py.  This module replaces only one signed Max-Cut solve.
+"""
+import hashlib
+import importlib.util
+import json
+import math
+from pathlib import Path
+import sys
+import time
+
+import numpy as np
+from scipy.sparse import csr_matrix
+import torch
+from coupling_product import coupling_product
+
+
+_BSB_SOURCE_SHA256 = None
+
+
+def resolve_options(solver='bsb', batch_size=None, seed=None, journal=None, tau_rule=None):
+    if solver not in {'bsb', 'plbsb'}:
+        raise ValueError('Only bSB and coupling-only PLbSB are supported')
+    if batch_size is not None and batch_size < 1:
+        raise ValueError('batch size must be positive')
+    if seed is not None and seed < 0:
+        raise ValueError('seed must be nonnegative')
+    rule = None
+    if tau_rule:
+        rule = json.loads(Path(tau_rule).read_text(encoding='utf-8'))
+        if set(rule) != {'coefficient'} or not math.isfinite(rule['coefficient']) or rule['coefficient'] < 0:
+            raise ValueError('tau rule requires one nonnegative finite coefficient')
+    if solver == 'plbsb' and rule is None:
+        raise ValueError('PLbSB requires an explicit frozen tau rule')
+    if solver == 'bsb' and rule is not None:
+        raise ValueError('The bSB baseline has no lead time')
+    return {'solver': solver, 'batch_size': batch_size, 'seed': seed,
+            'journal': str(journal) if journal else None, 'tau_rule': rule}
+
+
+def matrix_hash(matrix):
+    matrix = csr_matrix(matrix, dtype=np.float64, copy=True)
+    matrix.sum_duplicates()
+    matrix.sort_indices()
+    digest = hashlib.sha256()
+    for array, dtype in ((matrix.shape, "<i8"), (matrix.indptr, "<i8"),
+                         (matrix.indices, "<i8"), (matrix.data, "<f8")):
+        digest.update(np.asarray(array, dtype=dtype).tobytes())
+    return digest.hexdigest()
+
+
+def derived_seed(run_seed, block_index, outer_round):
+    if run_seed is None:
+        return None
+    return int(np.random.SeedSequence([int(run_seed), int(block_index),
+                                      int(outer_round)]).generate_state(1)[0])
+
+
+def _json_value(value):
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, Path):
+        return str(value)
+    raise TypeError(f"Unsupported journal value: {type(value).__name__}")
+
+
+def _write_journal(path, record):
+    if path:
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(record, default=_json_value, allow_nan=False) + "\n")
+
+
+def solve_partition(matrix, n_iter, batch_size, device, options,
+                    block_index, outer_round, node_order=None):
+    """Return (cut, N-vector classification, journal record); matrix is J=-W.
+
+    Time includes conversion, native parameter calculation, initialization,
+    update and readout.  End-to-end timing belongs around the whole pipeline.
+    """
+    global _BSB_SOURCE_SHA256
+    solver_name = options["solver"]
+    solve_seed = derived_seed(options.get("seed"), block_index, outer_round)
+    record = {
+        "schema": 1, "solver": solver_name, "block_index": int(block_index),
+        "outer_round": int(outer_round), "N": int(matrix.shape[0]),
+        "nnz": int(matrix.nnz), "matrix_sha256": matrix_hash(matrix),
+        "matrix_convention": "J=-W", "n_iter": int(n_iter),
+        "batch_size": int(batch_size), "device": str(device),
+        "run_seed": options.get("seed"), "solve_seed": solve_seed,
+        "seed_rule": "SeedSequence([run_seed,block_index,outer_round]).uint32",
+        "tau_rule": options.get("tau_rule"),
+    }
+    if node_order is not None:
+        record["node_order_sha256"] = hashlib.sha256(
+            np.asarray(node_order, dtype="<i8").tobytes()).hexdigest()
+    if device == "cuda":
+        torch.cuda.synchronize()
+    started = time.perf_counter()
+    import tabu_SB_gpu
+    if _BSB_SOURCE_SHA256 is None:
+        _BSB_SOURCE_SHA256 = hashlib.sha256(Path(tabu_SB_gpu.__file__).read_bytes()).hexdigest()
+    record["bsb_source_sha256"] = _BSB_SOURCE_SHA256
+    if solve_seed is not None:
+        torch.manual_seed(solve_seed)
+        if device == "cuda":
+            torch.cuda.manual_seed_all(solve_seed)
+    coo = matrix.tocoo()
+    indices = torch.as_tensor(np.vstack((coo.row, coo.col)), dtype=torch.long, device=device)
+    values = torch.as_tensor(coo.data, dtype=torch.float32, device=device)
+    coupling = torch.sparse_coo_tensor(indices, values, coo.shape, device=device)
+    row_sum = torch.sparse.sum(coupling, dim=1).to_dense()
+    xi = 1 / torch.abs(row_sum).max()
+    if not torch.isfinite(xi).item():
+        raise FloatingPointError("Upstream bSB row-sum normalization is non-finite")
+    coupling = coupling.to_sparse_csr()
+    solver_type, extra = tabu_SB_gpu.SB, {}
+    if solver_name == 'plbsb':
+        from phase_leading_SB import PLbSB
+        from tau_rule import automatic_tau
+        tau, metadata = automatic_tau(matrix, float(xi.item()), options['tau_rule']['coefficient'])
+        solver_type, extra = PLbSB, {'tau': tau}
+        record['tau_calculation'] = metadata
+    solver = solver_type(coupling, n_iter=n_iter, xi=xi, dt=1.,
+                         batch_size=batch_size, device=device, **extra)
+    record['initial_state_sha256'] = hashlib.sha256(
+        solver.x.detach().cpu().numpy().tobytes() + solver.y.detach().cpu().numpy().tobytes()).hexdigest()
+    solver.update_b()
+    spins = torch.sign(solver.x).clone()
+    energy = -0.5 * torch.sum(coupling_product(coupling, spins) * spins, dim=0)
+    cuts = -0.5 * energy - 0.25 * coupling.sum()
+    record["parameters"] = {"dt": 1.0, "xi": float(xi.item()),
+                            "tabu": None, "num_tabu": solver.num_tabu,
+                            "initialization": "torch uniform[-0.005,0.005]"}
+    cut_values = cuts.detach().cpu().numpy() if isinstance(cuts, torch.Tensor) else np.asarray(cuts)
+    if not np.all(np.isfinite(cut_values)):
+        raise FloatingPointError("Solver returned non-finite cuts")
+    selected = int(np.argmax(cut_values))
+    classification = (spins[:, selected].detach().cpu().numpy().copy()
+                      if isinstance(spins, torch.Tensor) else np.asarray(spins[:, selected]).copy())
+    if device == "cuda":
+        torch.cuda.synchronize()
+    elapsed = time.perf_counter() - started
+    if not np.all(np.isfinite(classification)):
+        raise FloatingPointError("Solver returned non-finite selected spins")
+    record.update(solve_seconds=elapsed, selected_trajectory=selected,
+                  cut=float(cut_values[selected]), cuts=cut_values.tolist(),
+                  selected_spin_sha256=hashlib.sha256(classification.astype("<f4").tobytes()).hexdigest(),
+                  positive_spins=int(np.count_nonzero(classification == 1)),
+                  negative_spins=int(np.count_nonzero(classification == -1)),
+                  zero_spins=int(np.count_nonzero(classification == 0)))
+    _write_journal(options.get("journal"), record)
+    return float(cut_values[selected]), classification, record

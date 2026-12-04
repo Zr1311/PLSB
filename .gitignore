@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.venv/
+outputs/
+/data/chr22/*.bam
+/data/chr22/.downloads/
+/data/chr22/*.partial

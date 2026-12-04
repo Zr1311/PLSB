@@ -1,0 +1,132 @@
+{
+  "source_revision": "d6648df60e6ddce391b1a0f804ca15d3fca0c2bd",
+  "bam": {
+    "file": "chr22.bam",
+    "bytes": 2334072485,
+    "sha256": "b603792619daa9d0ce512284d0b4bce7e5bac99ba005ec03786b2c3fef9eb602",
+    "parts": [
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part01",
+        "bytes": 134217728,
+        "sha256": "4a20f27879035a2894702ae58acf9a52d62364df65773feee823249c64670d4c",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part01"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part02",
+        "bytes": 134217728,
+        "sha256": "1e3e083dd1c2260ee678d7ee3105bfc75c7871c60dea536f53e79677597ffca0",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part02"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part03",
+        "bytes": 134217728,
+        "sha256": "6a04168bbd485fc559d171f02f9e3d139cf70c9daeaf3e90fc67c88b9caa47ef",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part03"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part04",
+        "bytes": 134217728,
+        "sha256": "6c46c08933d13ea02c6addd4c4bdf90703dd267aafa267fcbda624a630f50889",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part04"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part05",
+        "bytes": 134217728,
+        "sha256": "1212bbf532d8855810dc02ff77f13747565174de4f2b0fe3381edb8965b8e76c",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part05"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part06",
+        "bytes": 134217728,
+        "sha256": "5dfcd1e82a23b3fde0f0f31b297e368210ad1bb314c1e2191f5553f1b2170191",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part06"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part07",
+        "bytes": 134217728,
+        "sha256": "94b53288c8342da2d83ca3cba3570ae3e56989c77e834574983a05dd8e6fe545",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part07"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part08",
+        "bytes": 134217728,
+        "sha256": "5bb3855f5e89e675926978ad4c772df08224f16f1d3f409bffb9948987ed1bb5",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part08"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part09",
+        "bytes": 134217728,
+        "sha256": "60150ad6d9bb4fb1f4b63a29228403c6e0e321d208a2e1faf6569f4407bf2259",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part09"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part10",
+        "bytes": 134217728,
+        "sha256": "293ea857df07db642337fa0be01b16886d6c3ac88fd007d050e7d25950a5edd1",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part10"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part11",
+        "bytes": 134217728,
+        "sha256": "acebb745d0a97b333422461be319b71dc05883967b55c02746d858be8ff2bbbd",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part11"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part12",
+        "bytes": 134217728,
+        "sha256": "a37d94647913fc499c3880b3d20fd1feb790081f5ce0682b3d1793118acad0e1",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part12"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part13",
+        "bytes": 134217728,
+        "sha256": "2373238f1ff3a1bbfa4b1da98be14d7c477e2d79253fc590e89ae184a09a3caa",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part13"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part14",
+        "bytes": 134217728,
+        "sha256": "b6550d66edf560aa94234cbdec23a50a1c703d5bb27b3ef674be3387314b6f7f",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part14"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part15",
+        "bytes": 134217728,
+        "sha256": "21f89fad8be6b89f7a9e351705f4878ac12e043f26c2c8bfe712502778276fe4",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part15"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part16",
+        "bytes": 134217728,
+        "sha256": "8c7fb20c28891f287b226182cda7c2c987ba50e5143be0fefff04e36692e02f1",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part16"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part17",
+        "bytes": 134217728,
+        "sha256": "b17a1da5ce518171c9c913e928d1fcb2f158e81f71c3d5c90cb79d6a39b08670",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part17"
+      },
+      {
+        "name": "HG002_CycloneSEQ_CHM13v2_chr22.bam.part18",
+        "bytes": 52371109,
+        "sha256": "577c3a217b8cfb9202670e6d50348bd7281c4f6ac65ca2b5b296784f6f267a03",
+        "url": "https://github.com/Zr1311/QHap/releases/download/benchmark-hg002-chm13v2-20261019/HG002_CycloneSEQ_CHM13v2_chr22.bam.part18"
+      }
+    ]
+  },
+  "included": {
+    "chr22.bam.bai": {
+      "bytes": 1000816,
+      "sha256": "cc33af8f7f0b90250b7a9d3946777a4c9bde80afecb7114cf379539389840747"
+    },
+    "chr22.input.vcf": {
+      "bytes": 2091516,
+      "sha256": "8d2d59b16675c24b67fd41f675d53cc41aa081e4dbc77ab2868fe6e60366d45a"
+    },
+    "chr22.phased_snps.vcf.gz": {
+      "bytes": 154528,
+      "sha256": "b6815c8f7d147ae7448f136c11b7d7a9983e7d026aa16b9cb7f50e8994f926ab"
+    }
+  }
+}
