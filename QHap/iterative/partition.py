@@ -8,7 +8,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 import torch
 
-from qhap.coupling_product import coupling_product
+from QHap.coupling_product import coupling_product
 from .bSB import solver as bsb
 from .PLbSB import solver as plbsb
 

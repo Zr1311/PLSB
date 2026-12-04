@@ -1,6 +1,6 @@
 data/** -text
 solvers/*.py -text
-qhap/** -text
+QHap/** -text
 *.npz binary
 *.npy binary
 *.gz binary

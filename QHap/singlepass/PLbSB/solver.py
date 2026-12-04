@@ -1,6 +1,6 @@
 """Native PLbSB with endogenous parameters and the QHap sparse coupling product."""
 from solvers import PLSB
-from qhap.coupling_product import coupling_product
+from QHap.coupling_product import coupling_product
 
 
 class PhasingPLBSB(PLSB.PLBSB):

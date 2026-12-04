@@ -7,7 +7,7 @@ import numpy as np
 import torch
 
 from .partition import solve_partition
-from qhap.phasing_io import edges_to_sparse_matrix, save_phased_vcf
+from QHap.phasing_io import edges_to_sparse_matrix, save_phased_vcf
 from .phasing_post_processing import apply_phasing_post_processing
 
 

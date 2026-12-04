@@ -65,24 +65,24 @@ Both workflows start from aligned reads and unphased heterozygous SNP calls for 
 Restore the BAM once. The fetch script verifies each part, the assembled BAM and the three accompanying files. If you already have the 18 parts from the [chr22 release](https://github.com/Zr1311/PLSB/releases/tag/chr22-data-v1), pass `--parts-dir PATH` to assemble them locally.
 
 ```bash
-python qhap/fetch_chr22.py
+python QHap/fetch_chr22.py
 ```
 
 Choose one of the four commands below. The **iterative** workflow retains QHap-fast’s repeated graph partitioning and fragment-based correction. The **single-pass** workflow solves each component once and then flips genomic prefixes that increase the cut value. Within each workflow, the two commands select the bSB or PLbSB solver.
 
 ```bash
-python qhap/iterative/bSB/run.py --output outputs/iterative-bsb
-python qhap/iterative/PLbSB/run.py --output outputs/iterative-plbsb
-python qhap/singlepass/bSB/run.py --output outputs/singlepass-bsb
-python qhap/singlepass/PLbSB/run.py --output outputs/singlepass-plbsb
+python QHap/iterative/bSB/run.py --output outputs/iterative-bsb
+python QHap/iterative/PLbSB/run.py --output outputs/iterative-plbsb
+python QHap/singlepass/bSB/run.py --output outputs/singlepass-bsb
+python QHap/singlepass/PLbSB/run.py --output outputs/singlepass-plbsb
 ```
 
-Use a new output directory for each run. Defaults are seed 666, 128 trajectories per solve and eight extraction workers. Each solve uses 500 iterations for a component with fewer than 5,000 SNPs and 1,000 iterations for one with 5,000 or more. To run all four combinations twice at the same seed, use `python qhap/run.py --repeats 2 --output outputs/chr22-all`.
+Use a new output directory for each run. Defaults are seed 666, 128 trajectories per solve and eight extraction workers. Each solve uses 500 iterations for a component with fewer than 5,000 SNPs and 1,000 iterations for one with 5,000 or more. To run all four combinations twice at the same seed, use `python QHap/run.py --repeats 2 --output outputs/chr22-all`.
 
 **Using your own inputs.** Pass `--bam` and `--vcf` to any of the four entry points. To score the inferred haplotypes, also supply `--truth` and `--chrom` for the same sample, assembly and chromosome.
 
 ```bash
-python qhap/singlepass/PLbSB/run.py --bam sample.bam --vcf sample.snps.vcf.gz \
+python QHap/singlepass/PLbSB/run.py --bam sample.bam --vcf sample.snps.vcf.gz \
   --truth sample.truth.vcf.gz --chrom chr22 --output outputs/sample
 ```
 
@@ -91,7 +91,7 @@ python qhap/singlepass/PLbSB/run.py --bam sample.bam --vcf sample.snps.vcf.gz \
 With the bundled inputs, each entry point writes the inferred haplotypes to `phasing_output/phased.vcf` and automatically compares them with `data/chr22/chr22.phased_snps.vcf.gz`. To score an existing phased VCF separately, run the evaluator directly.
 
 ```bash
-python qhap/evaluate.py \
+python QHap/evaluate.py \
   --phased outputs/singlepass-plbsb/phasing_output/phased.vcf \
   --truth data/chr22/chr22.phased_snps.vcf.gz \
   --chrom chr22 --truth-gt-mode gt \
@@ -131,21 +131,31 @@ with np.load(path) as graph:
 
 ## QHap source files
 
-| Path under `qhap/` | Role |
-| --- | --- |
-| [fetch_chr22.py](qhap/fetch_chr22.py) · [run.py](qhap/run.py) | Restore the benchmark alignment and launch one or more phasing runs, respectively. |
-| [extractHAIRS.py](qhap/extractHAIRS.py) | Extracts read fragments carrying allele observations at input SNPs. |
-| [phase.py](qhap/phase.py) · [observations.py](qhap/observations.py) · [graph.py](qhap/graph.py) | `phase.py` orchestrates phasing. `observations.py` builds the read-by-SNP observations and initial allele assignments. `graph.py` calculates edge weights and finds connected components. |
-| [phasing_io.py](qhap/phasing_io.py) · [evaluate.py](qhap/evaluate.py) | Convert graph edges to a solver matrix and write phased VCFs (`phasing_io.py`). Score those VCFs against the gold standard (`evaluate.py`). |
-| [coupling_product.py](qhap/coupling_product.py) · [ordered_spmm.py](qhap/ordered_spmm.py) | Compute sparse coupling products on CPU or GPU. The GPU kernel in `ordered_spmm.py` sums each row in a fixed order. |
-| [iterative/workflow.py](qhap/iterative/workflow.py) · [partition.py](qhap/iterative/partition.py) · [phasing_post_processing.py](qhap/iterative/phasing_post_processing.py) | Run the outer partitioning rounds, solve and score one partition, and correct the resulting phase calls using read fragments, respectively. |
-| [singlepass/workflow.py](qhap/singlepass/workflow.py) · [prefix_refinement.py](qhap/singlepass/prefix_refinement.py) | Solve each component once and refine the partition by genomic-prefix flips selected by cut gain. |
-| [iterative/bSB](qhap/iterative/bSB) · [iterative/PLbSB](qhap/iterative/PLbSB) · [singlepass/bSB](qhap/singlepass/bSB) · [singlepass/PLbSB](qhap/singlepass/PLbSB) | Each directory has a `run.py` entry point and a `solver.py`. The iterative pair implements QHap’s ballistic update and its phase-leading variant. The single-pass pair connects the native solvers in `solvers/` to the SNP graph. |
+```text
+QHap/
+├── iterative/
+│   ├── PLbSB/
+│   └── bSB/
+└── singlepass/
+    ├── PLbSB/
+    └── bSB/
+```
 
-The `__init__.py` files mark the [solvers](solvers/__init__.py) and [qhap](qhap/__init__.py) packages and expose `process_blocks` for the [iterative](qhap/iterative/__init__.py) and [single-pass](qhap/singlepass/__init__.py) workflows.
+| Path under `QHap/` | Role |
+| --- | --- |
+| [fetch_chr22.py](QHap/fetch_chr22.py) · [run.py](QHap/run.py) | Restore the benchmark alignment and launch one or more phasing runs, respectively. |
+| [extractHAIRS.py](QHap/extractHAIRS.py) | Extracts read fragments carrying allele observations at input SNPs. |
+| [phase.py](QHap/phase.py) · [observations.py](QHap/observations.py) · [graph.py](QHap/graph.py) | `phase.py` orchestrates phasing. `observations.py` builds the read-by-SNP observations and initial allele assignments. `graph.py` calculates edge weights and finds connected components. |
+| [phasing_io.py](QHap/phasing_io.py) · [evaluate.py](QHap/evaluate.py) | Convert graph edges to a solver matrix and write phased VCFs (`phasing_io.py`). Score those VCFs against the gold standard (`evaluate.py`). |
+| [coupling_product.py](QHap/coupling_product.py) · [ordered_spmm.py](QHap/ordered_spmm.py) | Compute sparse coupling products on CPU or GPU. The GPU kernel in `ordered_spmm.py` sums each row in a fixed order. |
+| [iterative/workflow.py](QHap/iterative/workflow.py) · [partition.py](QHap/iterative/partition.py) · [phasing_post_processing.py](QHap/iterative/phasing_post_processing.py) | Run the outer partitioning rounds, solve and score one partition, and correct the resulting phase calls using read fragments, respectively. |
+| [singlepass/workflow.py](QHap/singlepass/workflow.py) · [prefix_refinement.py](QHap/singlepass/prefix_refinement.py) | Solve each component once and refine the partition by genomic-prefix flips selected by cut gain. |
+| [iterative/bSB](QHap/iterative/bSB) · [iterative/PLbSB](QHap/iterative/PLbSB) · [singlepass/bSB](QHap/singlepass/bSB) · [singlepass/PLbSB](QHap/singlepass/PLbSB) | Each directory has a `run.py` entry point and a `solver.py`. The iterative pair implements QHap’s ballistic update and its phase-leading variant. The single-pass pair connects the native solvers in `solvers/` to the SNP graph. |
+
+The `__init__.py` files mark the [solvers](solvers/__init__.py) and [QHap](QHap/__init__.py) packages and expose `process_blocks` for the [iterative](QHap/iterative/__init__.py) and [single-pass](QHap/singlepass/__init__.py) workflows.
 
 ## Data sources and checksums
 
 Run `sha256sum -c data/SHA256SUMS` from the repository root to verify the bundled files against [their checksums](data/SHA256SUMS). Git preserves the data bytes using [.gitattributes](.gitattributes). [.gitignore](.gitignore) excludes local environments, the restored BAM and generated run outputs.
 
-Benchmark instances come from [Gset](https://web.stanford.edu/~yyye/yyye/Gset/), [Beasley’s OR-Library](https://people.brunel.ac.uk/~mastjjb/jeb/orlib/bqpinfo.html) and [the K2000 collection](https://github.com/hariby/SA-complete-graph). The phasing code and chromosome 22 inputs are adapted from [QHap](https://github.com/Zr1311/QHap). Upstream notices accompany [QHap](qhap/LICENSE) and [K2000](licenses/K2000-MIT.txt).
+Benchmark instances come from [Gset](https://web.stanford.edu/~yyye/yyye/Gset/), [Beasley’s OR-Library](https://people.brunel.ac.uk/~mastjjb/jeb/orlib/bqpinfo.html) and [the K2000 collection](https://github.com/hariby/SA-complete-graph). The phasing code and chromosome 22 inputs are adapted from [QHap](https://github.com/Zr1311/QHap). Upstream notices accompany [QHap](QHap/LICENSE) and [K2000](licenses/K2000-MIT.txt).

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import torch
 
 from solvers import SB
-from qhap.coupling_product import coupling_product
+from QHap.coupling_product import coupling_product
 
 
 class PhasingBSB(SB.BSB):

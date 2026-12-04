@@ -10,7 +10,7 @@ import numpy as np
 import scipy
 from scipy.sparse import save_npz
 import torch
-from qhap.phasing_io import edges_to_sparse_matrix, save_phased_vcf
+from QHap.phasing_io import edges_to_sparse_matrix, save_phased_vcf
 from .prefix_refinement import refine_prefixes
 from solvers import PLSB, SB
 from .bSB.solver import create_solver as create_bsb

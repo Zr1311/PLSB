@@ -64,7 +64,7 @@ def run_one(args, workflow, solver, output):
             extract += ["--region", args.region]
         run_stage("extraction", extract)
 
-    phase = ["-m", "qhap.phase", "--workflow", workflow, "--solver", solver, "--seed", args.seed,
+    phase = ["-m", "QHap.phase", "--workflow", workflow, "--solver", solver, "--seed", args.seed,
              "--batch-size", args.batch_size, "--backend", args.backend]
     if args.prepare_only:
         phase.append("--prepare-only")

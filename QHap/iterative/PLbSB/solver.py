@@ -4,8 +4,8 @@ import math
 import numpy as np
 import torch
 
-from qhap.coupling_product import coupling_product
-from qhap.iterative.bSB.solver import SB
+from QHap.coupling_product import coupling_product
+from QHap.iterative.bSB.solver import SB
 
 
 DEFAULT_TAU_SCALE = 0.001

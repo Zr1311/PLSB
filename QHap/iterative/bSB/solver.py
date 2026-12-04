@@ -2,7 +2,7 @@
 import numpy as np
 import torch
 
-from qhap.coupling_product import coupling_product
+from QHap.coupling_product import coupling_product
 
 
 class SB:
