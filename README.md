@@ -20,7 +20,7 @@ python -m pip install numpy==2.5.3 scipy==1.18.1 pandas==3.0.5 openpyxl==3.1.5
 For a CPU installation, use `https://download.pytorch.org/whl/cpu` as the PyTorch index. For haplotype phasing, also install the BAM/VCF and graph-processing dependencies in the same environment.
 
 ```bash
-python -m pip install pysam==0.24.1 pyfaidx==0.9.0.4 numba==0.68.1 networkx==3.6.1
+python -m pip install pysam==0.24.1 pyfaidx==0.9.2.2 numba==0.68.1 networkx==3.6.1
 ```
 
 ## Optimization benchmarks
@@ -68,30 +68,44 @@ Restore the BAM once. The fetch script verifies each part, the assembled BAM and
 python data/chr22/fetch_chr22.py
 ```
 
-Choose one of the four commands below. The **iterative** workflow retains QHap-fast’s repeated graph partitioning and fragment-based correction. The **single-pass** workflow solves each component once and then flips genomic prefixes that increase the cut value. Within each workflow, the two commands select the bSB or PLbSB solver.
+The **iterative** workflow retains QHap-fast’s repeated graph partitioning and fragment-based correction. The **single-pass** workflow solves each component once and then reverses genomic prefixes that increase the cut value. Each of the four implementations has its own original Table 3 entry point.
+
+| Workflow | bSB | PLbSB |
+| --- | --- | --- |
+| Iterative | [iterative/bSB/run.py](QHap/iterative/bSB/run.py) | [iterative/PLbSB/run.py](QHap/iterative/PLbSB/run.py) |
+| Single-pass | [singlepass/bSB/run.py](QHap/singlepass/bSB/run.py) | [singlepass/PLbSB/run.py](QHap/singlepass/PLbSB/run.py) |
+
+For example, run single-pass PLbSB on HG002 chromosome 22 and score the inferred haplotypes against the supplied truth VCF.
 
 ```bash
-python QHap/iterative/bSB/run.py --output outputs/iterative-bsb
-python QHap/iterative/PLbSB/run.py --output outputs/iterative-plbsb
-python QHap/singlepass/bSB/run.py --output outputs/singlepass-bsb
-python QHap/singlepass/PLbSB/run.py --output outputs/singlepass-plbsb
+python QHap/singlepass/PLbSB/run.py \
+  --bam data/chr22/chr22.bam --vcf data/chr22/chr22.input.vcf \
+  --truth data/chr22/chr22.phased_snps.vcf.gz --output outputs/singlepass-plbsb
 ```
 
-Use a new output directory for each run. Defaults are seed 666, 128 trajectories per solve and eight extraction workers. Each solve uses 500 iterations for a component with fewer than 5,000 SNPs and 1,000 iterations for one with 5,000 or more. Any entry point accepts `--all` to run the four combinations. For two repetitions per combination at the same seed, use `python QHap/iterative/PLbSB/run.py --all --repeats 2 --output outputs/chr22-all`.
+Use a new output directory for each run. The defaults are seed 666, 128 trajectories per solve and eight extraction workers. Each solve uses 500 iterations for components with fewer than 5,000 SNPs and 1,000 iterations for components with 5,000 SNPs or more. The iterative workflow selects CUDA when available. The single-pass entry points also accept `--backend cpu` and `--backend gpu`.
 
-**Using your own inputs.** Pass `--bam` and `--vcf` to any of the four entry points. To score the inferred haplotypes, also supply `--truth` and `--chrom` for the same sample, assembly and chromosome.
+To run all four combinations with the same inputs, use the following Bash loop.
 
 ```bash
-python QHap/singlepass/PLbSB/run.py --bam sample.bam --vcf sample.snps.vcf.gz \
-  --truth sample.truth.vcf.gz --chrom chr22 --output outputs/sample
+for workflow in iterative singlepass; do
+  for solver in bSB PLbSB; do
+    python "QHap/$workflow/$solver/run.py" \
+      --bam data/chr22/chr22.bam --vcf data/chr22/chr22.input.vcf \
+      --truth data/chr22/chr22.phased_snps.vcf.gz \
+      --output "outputs/chr22-all/$workflow/$solver"
+  done
+done
 ```
+
+For another sample, supply its indexed BAM and unphased SNP VCF with `--bam` and `--vcf`. To evaluate it, add `--truth` and `--chrom` for the same sample, assembly and chromosome. A saved fragment file can be passed with `--fragments` when extraction has already been completed.
 
 ### Evaluation against the gold standard
 
-With the bundled inputs, each entry point writes the inferred haplotypes to `phasing_output/phased.vcf` and automatically compares them with `data/chr22/chr22.phased_snps.vcf.gz`. To score an existing phased VCF separately, run the evaluator directly.
+Each entry point writes the inferred haplotypes to `phasing_output/phased.vcf`. Supplying `--truth` runs the method’s `metrics/evaluate.py` on that VCF and saves the report in `evaluation.json`. To score an existing phased VCF separately, use the same evaluator.
 
 ```bash
-python QHap/singlepass/PLbSB/evaluate.py \
+python QHap/singlepass/PLbSB/metrics/evaluate.py \
   --phased outputs/singlepass-plbsb/phasing_output/phased.vcf \
   --truth data/chr22/chr22.phased_snps.vcf.gz \
   --chrom chr22 --truth-gt-mode gt \
@@ -141,16 +155,28 @@ QHap/
     └── bSB/
 ```
 
-Each method directory contains the six files below. The example links open the [iterative PLbSB implementation](QHap/iterative/PLbSB). The same filenames are used for [iterative bSB](QHap/iterative/bSB), [single-pass PLbSB](QHap/singlepass/PLbSB) and [single-pass bSB](QHap/singlepass/bSB).
+Each method directory contains the original `QHap/` source tree from its Table 3 experiment. The archive names `01_original_workflow` and `02_native_singlepass` correspond to `iterative/` and `singlepass/` here. Inside each method directory, `run.py` launches extraction, phasing and optional evaluation. It checks for the local source files and `requirements.txt` at startup.
 
-| File in each method directory | Role |
+| File or module in each method directory | Purpose |
 | --- | --- |
-| [run.py](QHap/iterative/PLbSB/run.py) | Run this method from BAM or fragments, record stage timings, and score the output if a truth VCF is available. |
-| [extractHAIRS.py](QHap/iterative/PLbSB/extractHAIRS.py) | Read the alignments at input SNPs and write the alleles observed together on each read. |
-| [graph.py](QHap/iterative/PLbSB/graph.py) | Build the weighted SNP graph from those observations, find its connected components, and write inferred phases to VCF. |
-| [phase.py](QHap/iterative/PLbSB/phase.py) | Phase the components. The iterative workflows repeat partitioning and apply fragment-based correction. The single-pass workflows solve each component once and refine genomic prefixes. |
-| [solver.py](QHap/iterative/PLbSB/solver.py) | Run the selected ballistic solver on a component and score the candidate partitions. The single-pass implementations use the native [bSB](solvers/SB.py) or [PLbSB](solvers/PLSB.py) solver. |
-| [evaluate.py](QHap/iterative/PLbSB/evaluate.py) | Compare a phased VCF with the gold standard and report blockwise and chromosome-wide errors. All four directories use the same evaluator. |
+| [run.py](QHap/iterative/PLbSB/run.py) · [requirements.txt](QHap/iterative/PLbSB/requirements.txt) | End-to-end entry point and the archive’s pinned Python dependencies. |
+| [extractHAIRS.py](QHap/iterative/PLbSB/extractHAIRS.py) | Reads the alignments at the input SNPs and writes observed alleles grouped by fragment. |
+| [SNP-based/index_quantum_maxcut_phasing_n_return.py](QHap/iterative/PLbSB/SNP-based/index_quantum_maxcut_phasing_n_return.py) | Main phasing program. It builds the SNP graph from the fragments and calls the component solver. |
+| [get_init_matrix.py](QHap/iterative/PLbSB/SNP-based/get_init_matrix.py) · [init_haplotype.py](QHap/iterative/PLbSB/SNP-based/init_haplotype.py) | Form the sparse read-by-SNP observation matrix and initialize the allele assignments. |
+| [get_matrix.py](QHap/iterative/PLbSB/SNP-based/get_matrix.py) · [get_Snps_Map_n_block.py](QHap/iterative/PLbSB/SNP-based/get_Snps_Map_n_block.py) | Derive SNP edge weights from the fragment evidence and identify connected components. |
+| [BSB_get_haplotype_fast.py](QHap/iterative/PLbSB/SNP-based/BSB_get_haplotype_fast.py) | Implements the selected workflow’s component-level partitioning and phase assignment. |
+| [coupling_product.py](QHap/iterative/PLbSB/SNP-based/coupling_product.py) · [ordered_spmm.py](QHap/iterative/PLbSB/SNP-based/ordered_spmm.py) | Apply the sparse coupling matrix on CPU or GPU. The GPU kernel uses a fixed row-reduction order. |
+| [metrics/evaluate.py](QHap/iterative/PLbSB/metrics/evaluate.py) | Compares the phased VCF against the gold standard and reports chromosome-wide and per-block metrics. The same evaluator is present in all four trees. |
+
+The solver and correction modules below are specific to the workflow. Their paths are relative to the method’s `SNP-based/` directory.
+
+| Workflow | Files | Purpose |
+| --- | --- | --- |
+| Iterative | [plsb_backend.py](QHap/iterative/PLbSB/SNP-based/plsb_backend.py) · [tabu_SB_gpu.py](QHap/iterative/bSB/SNP-based/tabu_SB_gpu.py) | Initialize, run and score the partition solver. `tabu_SB_gpu.py` contains QHap’s ballistic SB update. |
+| Iterative | [phase_leading_SB.py](QHap/iterative/PLbSB/SNP-based/phase_leading_SB.py) · [tau_rule.py](QHap/iterative/PLbSB/SNP-based/tau_rule.py) · [tau_rule.json](QHap/iterative/PLbSB/SNP-based/tau_rule.json) | The iterative PLbSB run uses the phase-leading update and reads its lead-time rule from the JSON file. |
+| Iterative | [merge_phasing_files.py](QHap/iterative/PLbSB/SNP-based/merge_phasing_files.py) · [phasing_post_processing.py](QHap/iterative/PLbSB/SNP-based/phasing_post_processing.py) | The merge utility combines a pair of VCF and fragment inputs for QHap’s optional Pore-C mode. The post-processing module uses fragment evidence to correct the phase assignments. |
+| Single-pass | [SB.py](QHap/singlepass/bSB/SNP-based/SB.py) · [PLSB.py](QHap/singlepass/PLbSB/SNP-based/PLSB.py) | The bSB and PLbSB trees each include the native solver used for that experiment. |
+| Single-pass | [phasing_io.py](QHap/singlepass/PLbSB/SNP-based/phasing_io.py) · [prefix_refinement.py](QHap/singlepass/PLbSB/SNP-based/prefix_refinement.py) | Convert between the SNP graph and VCF representation, and select genomic-prefix flips by their cut gain. |
 
 ## Data sources and checksums
 

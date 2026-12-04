@@ -1,136 +1,43 @@
-"""bSB partition solver and sparse coupling product for the iterative QHap workflow."""
+"""Optional, recorded solver substitution for the upstream fast SNP pipeline.
 
+The upstream graph, outer rounds, convergence rule, and post-processing stay in
+BSB_get_haplotype_fast.py.  This module replaces only one signed Max-Cut solve.
+"""
 import hashlib
+import importlib.util
 import json
-import os
+import math
 from pathlib import Path
+import sys
 import time
-
-os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')
 
 import numpy as np
 from scipy.sparse import csr_matrix
 import torch
-
-
-try:
-    import triton
-    import triton.language as tl
-except ModuleNotFoundError as error:
-    if error.name != "triton":
-        raise
-    triton = None
-
-
-torch.use_deterministic_algorithms(True)
-torch.backends.cuda.matmul.allow_tf32 = False
-torch.backends.cudnn.allow_tf32 = False
-
-
-if triton is not None:
-    @triton.jit
-    def _csr_product(crow, col, data, rhs, out, columns: tl.constexpr,
-                     stride0: tl.constexpr, stride1: tl.constexpr,
-                     BLOCK_K: tl.constexpr, BLOCK_N: tl.constexpr):
-        row = tl.program_id(0)
-        lanes = tl.program_id(1)*BLOCK_N + tl.arange(0, BLOCK_N)
-        start = tl.load(crow+row).to(tl.int32)
-        end = tl.load(crow+row+1).to(tl.int32)
-        accumulator = tl.full((BLOCK_N,), 0., tl.float32)
-        for begin in range(start, end, BLOCK_K):
-            offsets = begin + tl.arange(0, BLOCK_K)
-            valid = offsets < end
-            indices = tl.load(col+offsets, valid, 0).to(tl.int32)
-            weights = tl.load(data+offsets, valid, 0.)
-            values = tl.load(rhs+indices[:, None]*stride0+lanes[None, :]*stride1,
-                             valid[:, None] & (lanes[None, :] < columns), 0.)
-            accumulator += tl.sum(weights[:, None]*values, axis=0)
-        tl.store(out+row*columns+lanes, accumulator, lanes < columns)
-
-
-def ordered_spmm(matrix, rhs):
-    if triton is None:
-        raise ModuleNotFoundError("CUDA phasing requires Triton; install the Linux CUDA build of PyTorch.")
-    if (matrix.layout != torch.sparse_csr or not matrix.is_cuda or
-            matrix.dtype != torch.float32 or rhs.dtype != torch.float32 or
-            rhs.device != matrix.device or rhs.ndim != 2 or rhs.shape[0] != matrix.shape[1]):
-        raise ValueError('Expected CUDA float32 CSR matrix and compatible dense RHS')
-    out = torch.empty((matrix.shape[0], rhs.shape[1]), dtype=rhs.dtype, device=rhs.device)
-    _csr_product[(matrix.shape[0], triton.cdiv(rhs.shape[1], 32))](
-        matrix.crow_indices(), matrix.col_indices(), matrix.values(), rhs, out,
-        rhs.shape[1], rhs.stride(0), rhs.stride(1), 32, 32,
-        num_warps=4, enable_fp_fusion=False)
-    return out
-
-
-def coupling_product(matrix, rhs):
-    if matrix.is_cuda:
-        return ordered_spmm(matrix, rhs)
-    return torch.sparse.mm(matrix, rhs)
-
-
-class SB:
-    def __init__(self, A, h=0, tabu=None ,dt=1.,  n_iter=1000, xi=None, sk=False, batch_size=10, num_tabu=2, device='cpu'):
-        self.N = A.shape[0]
-        self.A = A
-        self.h = h
-        self.tabu=tabu
-        # self.A_sparse = csr_matrix(A)
-        # The number of node
-        self.batch_size = batch_size
-        self.dt = dt
-        self.M = 5
-        self.n_iter = n_iter
-        self.device = device
-        self.p = np.linspace(0, 1,self.n_iter)
-        self.dm = self.dt / self.M
-        self.num_tabu = num_tabu
-        self.sk = sk
-        self.xi = xi
-        if xi is None:
-            if sk:
-                self.xi = 0.7 * np.sqrt(self.N-1) / np.sqrt((self.A ** 2).sum())
-            else:
-                self.xi = 1 / np.abs(self.A.sum(axis=1)).max()
-
-
-        self.initialize()
-
-    def initialize(self):
-        self.x = 0.01 * (torch.rand(self.N, self.batch_size, device=self.device)-0.5)
-        self.y = 0.01 * (torch.rand(self.N, self.batch_size, device=self.device)-0.5)
-
-    def update_b(self,beta=1):
-        # beta = beta
-        for i in range(self.n_iter):
-            if self.tabu is None:
-                self.y += (-(1 - self.p[i])*self.x + self.xi * (coupling_product(self.A, self.x)+self.h)) * self.dt
-            else:
-                num_tabu_sample = self.tabu.shape[1]
-                if num_tabu_sample > 1:
-                    num_tabu = self.num_tabu
-                    tabu_index = np.random.randint(0, num_tabu_sample, num_tabu)
-                    # tabu_index = np.random.choice(num_tabu_sample,num_tabu,replace=False) ### 这里能重复关不关键
-                    t = beta*(self.tabu[:, tabu_index].sum(dim=1, keepdim=True)/num_tabu)
-
-                    self.y += (-(1 - self.p[i])*self.x + self.xi * (coupling_product(self.A,self.x)+self.h-t)) * self.dt
-                else:
-                    self.y += (-(1 - self.p[i])*self.x + self.xi * (coupling_product(self.A,self.x)+self.h-self.tabu)) * self.dt
-            self.x += self.dt * self.y
-
-            cond = torch.abs(self.x) > 1
-            self.x = torch.where(cond, torch.sign(self.x), self.x)
-            self.y = torch.where(cond, torch.zeros_like(self.y), self.y)
+from coupling_product import coupling_product
 
 
 _BSB_SOURCE_SHA256 = None
 
 
-def resolve_options(batch_size, seed, journal):
-    if batch_size < 1 or seed < 0:
-        raise ValueError("Use a positive batch size and a nonnegative seed")
-    return {"solver": "bsb", "batch_size": batch_size, "seed": seed,
-            "journal": str(journal), "tau_rule": None}
+def resolve_options(solver='bsb', batch_size=None, seed=None, journal=None, tau_rule=None):
+    if solver not in {'bsb', 'plbsb'}:
+        raise ValueError('Only bSB and coupling-only PLbSB are supported')
+    if batch_size is not None and batch_size < 1:
+        raise ValueError('batch size must be positive')
+    if seed is not None and seed < 0:
+        raise ValueError('seed must be nonnegative')
+    rule = None
+    if tau_rule:
+        rule = json.loads(Path(tau_rule).read_text(encoding='utf-8'))
+        if set(rule) != {'coefficient'} or not math.isfinite(rule['coefficient']) or rule['coefficient'] < 0:
+            raise ValueError('tau rule requires one nonnegative finite coefficient')
+    if solver == 'plbsb' and rule is None:
+        raise ValueError('PLbSB requires an explicit frozen tau rule')
+    if solver == 'bsb' and rule is not None:
+        raise ValueError('The bSB baseline has no lead time')
+    return {'solver': solver, 'batch_size': batch_size, 'seed': seed,
+            'journal': str(journal) if journal else None, 'tau_rule': rule}
 
 
 def matrix_hash(matrix):
@@ -195,8 +102,9 @@ def solve_partition(matrix, n_iter, batch_size, device, options,
     if device == "cuda":
         torch.cuda.synchronize()
     started = time.perf_counter()
+    import tabu_SB_gpu
     if _BSB_SOURCE_SHA256 is None:
-        _BSB_SOURCE_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+        _BSB_SOURCE_SHA256 = hashlib.sha256(Path(tabu_SB_gpu.__file__).read_bytes()).hexdigest()
     record["bsb_source_sha256"] = _BSB_SOURCE_SHA256
     if solve_seed is not None:
         torch.manual_seed(solve_seed)
@@ -211,8 +119,15 @@ def solve_partition(matrix, n_iter, batch_size, device, options,
     if not torch.isfinite(xi).item():
         raise FloatingPointError("Upstream bSB row-sum normalization is non-finite")
     coupling = coupling.to_sparse_csr()
-    solver = SB(coupling, n_iter=n_iter, xi=xi, dt=1.,
-                batch_size=batch_size, device=device)
+    solver_type, extra = tabu_SB_gpu.SB, {}
+    if solver_name == 'plbsb':
+        from phase_leading_SB import PLbSB
+        from tau_rule import automatic_tau
+        tau, metadata = automatic_tau(matrix, float(xi.item()), options['tau_rule']['coefficient'])
+        solver_type, extra = PLbSB, {'tau': tau}
+        record['tau_calculation'] = metadata
+    solver = solver_type(coupling, n_iter=n_iter, xi=xi, dt=1.,
+                         batch_size=batch_size, device=device, **extra)
     record['initial_state_sha256'] = hashlib.sha256(
         solver.x.detach().cpu().numpy().tobytes() + solver.y.detach().cpu().numpy().tobytes()).hexdigest()
     solver.update_b()
