@@ -11,7 +11,7 @@ import time
 from urllib.request import Request, urlopen
 
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "chr22"
+DATA_DIR = Path(__file__).resolve().parent
 BUFFER_SIZE = 4 * 1024 * 1024
 
 

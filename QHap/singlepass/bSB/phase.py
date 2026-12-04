@@ -1,20 +1,70 @@
-#!/usr/bin/env python3
-"""Single-pass SNP-based QHap with native bSB or PLbSB and genomic-prefix refinement."""
+"""Phase the connected components of a SNP graph with bSB in the singlepass QHap workflow."""
+
+import argparse
 import hashlib
 import json
 from pathlib import Path
 import platform
 import sys
 import time
+
 import numpy as np
 import scipy
-from scipy.sparse import save_npz
+from scipy.sparse import save_npz, triu
 import torch
-from QHap.phasing_io import edges_to_sparse_matrix, save_phased_vcf
-from .prefix_refinement import refine_prefixes
-from solvers import PLSB, SB
-from .bSB.solver import create_solver as create_bsb
-from .PLbSB.solver import create_solver as create_plbsb
+
+from .graph import (
+    build_snp_sparse_matrix, connected_components, edges_to_sparse_matrix,
+    generate_haplotype_data, process_sparse_matrices, save_phased_vcf,
+)
+
+
+def refine_prefixes(matrix, spins, node_coordinates, max_moves=10):
+    """Increase the existing Ising cut by at most max_moves prefix flips.
+
+    The cut convention is C(s)=(s.T J s-sum(J))/4. Each gain is computed from
+    all edges crossing a genomic boundary. Input matrix, node order and
+    supplied spins remain unchanged. Returns a new spin vector and a log.
+    """
+    started = time.perf_counter()
+    a = matrix.astype(np.float64).tocsr()
+    s = np.asarray(spins, dtype=np.float64).copy()
+    coordinates = np.asarray(node_coordinates, dtype=np.int64)
+    if a.shape != (len(s), len(s)) or coordinates.shape != s.shape:
+        raise ValueError('Matrix, spins and original node coordinates must agree')
+    if not np.all(np.isin(s, [-1., 1.])) or len(np.unique(coordinates)) != len(s):
+        raise ValueError('Binary spins and unique coordinates are required')
+    if type(max_moves) is not int or max_moves < 0:
+        raise ValueError('max_moves must be a nonnegative integer')
+    if (a - a.T).nnz or np.any(a.diagonal()) or not np.all(np.isfinite(a.data)):
+        raise ValueError('The preserved finite symmetric zero-diagonal graph is required')
+    upper = triu(a, 1, format='coo')
+    order = np.argsort(coordinates, kind='stable')
+    rank = np.empty_like(order)
+    rank[order] = np.arange(len(s))
+    left = np.minimum(rank[upper.row], rank[upper.col])
+    right = np.maximum(rank[upper.row], rank[upper.col])
+    tolerance = 64 * np.finfo(np.float64).eps * max(1., float(np.abs(upper.data).sum()))
+    moves = []
+    for _ in range(max_moves):
+        if len(s) < 2 or not upper.nnz:
+            break
+        weights = -upper.data * s[upper.row] * s[upper.col]
+        difference = (np.bincount(left, weights=weights, minlength=len(s)) -
+                      np.bincount(right, weights=weights, minlength=len(s)))
+        gains = np.cumsum(difference)[:-1]
+        boundary = int(np.argmax(gains))
+        gain = float(gains[boundary])
+        if gain <= tolerance:
+            break
+        s[order[:boundary + 1]] *= -1
+        moves.append(dict(left_coordinate=int(coordinates[order[boundary]]),
+                          right_coordinate=int(coordinates[order[boundary + 1]]),
+                          nodes_flipped=boundary + 1, predicted_cut_gain=gain))
+    return s, dict(moves=moves, max_moves=max_moves, roundoff_tolerance=tolerance,
+                   seconds=time.perf_counter() - started,
+                   algorithm='greedy positive genomic-prefix cut gain',
+                   scope='proposed extra refinement; not the coupling-only algorithm')
 
 
 def write_json(path, value):
@@ -29,37 +79,9 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def as_numpy(value):
-    return value.detach().cpu().numpy() if isinstance(value, torch.Tensor) else np.asarray(value)
-
-
 def cut(matrix, state):
     s = np.asarray(state, dtype=np.float64)
     return float((s @ (matrix @ s)-matrix.sum())/4)
-
-
-def solve_partition(matrix, n_iter, batch_size, solve_seed, backend, method):
-    """Use the specified solver unchanged; include the bSB pilot in solve time."""
-    if backend == 'gpu':
-        torch.cuda.synchronize()
-    started = time.perf_counter()
-    pilot_seconds = 0.0
-    if method == 'bSB':
-        solver, pilot_seconds = create_bsb(matrix, n_iter, batch_size, solve_seed, backend, started)
-    else:
-        solver = create_plbsb(matrix, n_iter, batch_size, solve_seed, backend)
-    solver.update()
-    cuts = as_numpy(solver.calc_cut()).reshape(-1)
-    selected = int(np.argmax(cuts))
-    raw = as_numpy(solver.spins())[:, selected].astype(np.int8)
-    if backend == 'gpu':
-        torch.cuda.synchronize()
-    solve_seconds = time.perf_counter()-started
-    if not np.all(np.isin(raw, [-1, 1])):
-        raise ValueError('Native solver returned nonbinary spins')
-    record = dict(selected_trajectory=selected, runtime_info=dict(solver.runtime_info),
-                  solver_seconds=solve_seconds, pilot_seconds=pilot_seconds)
-    return raw, float(cuts[selected]), record
 
 
 def phasing_record(initial_haplotype, positions, spins, block_index):
@@ -73,9 +95,11 @@ def phasing_record(initial_haplotype, positions, spins, block_index):
 
 
 def process_blocks(components_data, initial_haplotype, output_dir, vcf_file,
-                   batch_size=128, run_seed=666, backend='auto', prepare_only=False, *, method):
+                   batch_size=128, run_seed=666, backend='auto', prepare_only=False):
     """Build each graph in QHap node order, solve once, refine, and write VCFs."""
-    solver_source = SB.__file__ if method == "bSB" else PLSB.__file__
+    from .solver import NATIVE_SOLVER_FILE, solve_partition
+
+    method = "bSB"
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=False)
     if backend == 'auto':
@@ -109,7 +133,7 @@ def process_blocks(components_data, initial_haplotype, output_dir, vcf_file,
             continue
         solve_seed = int(np.random.SeedSequence([run_seed, block_index, 1]).generate_state(1)[0])
         n_iter = 500 if len(positions) < 5000 else 1000
-        raw, selected_cut, solve_record = solve_partition(matrix, n_iter, batch_size, solve_seed, backend, method)
+        raw, selected_cut, solve_record = solve_partition(matrix, n_iter, batch_size, solve_seed, backend)
         applied = np.ones(raw.size, dtype=np.int8)
         if selected_cut >= 0 and not np.all(raw == raw[0]):
             minority = 1 if np.count_nonzero(raw == 1) <= np.count_nonzero(raw == -1) else -1
@@ -121,7 +145,7 @@ def process_blocks(components_data, initial_haplotype, output_dir, vcf_file,
         if abs(final_cut-initial_cut-gain) >= 1e-6:
             raise ArithmeticError('Prefix gains do not match the final cut')
         row = dict(method=method, **prepared, run_seed=run_seed, solve_seed=solve_seed,
-                   n_iter=n_iter, batch_size=batch_size, source_sha256=sha(solver_source),
+                   n_iter=n_iter, batch_size=batch_size, source_sha256=sha(NATIVE_SOLVER_FILE),
                    **solve_record, initial_cut=initial_cut, final_cut=final_cut, refinement=refinement)
         write_json(output/'components'/f'block_{block_index:03d}.json', row)
         states = output/'states'
@@ -145,3 +169,52 @@ def process_blocks(components_data, initial_haplotype, output_dir, vcf_file,
                   total_prefix_moves=sum(len(row['refinement']['moves']) for row in rows))
     write_json(output/'complete.json', result)
     return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--seed", type=int, required=True)
+    parser.add_argument("--batch-size", type=int, required=True)
+    parser.add_argument("--backend", choices=("auto", "cpu", "gpu"), default="auto")
+    parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("vcf", type=Path)
+    parser.add_argument("fragments", type=Path)
+    args = parser.parse_args()
+    output = args.vcf.resolve().parent
+    phased = output / "phasing_output"
+    if phased.exists():
+        parser.error(f"Phasing output already exists: {phased}")
+    if args.backend == "gpu" and not args.prepare_only:
+        import torch
+        if not torch.cuda.is_available():
+            parser.error("CUDA is unavailable on this device")
+
+    durations = {}
+    start = time.perf_counter()
+    reads = build_snp_sparse_matrix(args.vcf, args.fragments)
+    matrix = reads["sparse_matrix"]
+    positions = reads["position_to_column"]
+    durations["Initialize matrix"] = time.perf_counter() - start
+    start = time.perf_counter()
+    initial, _ = generate_haplotype_data(args.vcf, matrix, positions)
+    durations["Initialize haplotype"] = time.perf_counter() - start
+    start = time.perf_counter()
+    weights = process_sparse_matrices(matrix, positions, initial, reads["sparse_correct_rate"])
+    durations["Process matrices"] = time.perf_counter() - start
+    start = time.perf_counter()
+    components = connected_components(weights, positions)
+    durations["Get SNP blocks"] = time.perf_counter() - start
+
+    start = time.perf_counter()
+    process_blocks(components, initial, phased, str(args.vcf), batch_size=args.batch_size,
+                   run_seed=args.seed, backend=args.backend, prepare_only=args.prepare_only)
+    durations["Process blocks"] = time.perf_counter() - start
+    (output / "stage_times.json").write_text(json.dumps(durations, indent=2) + "\n", encoding="utf-8")
+    with (output / "run_time.txt").open("w", encoding="utf-8") as stream:
+        stream.write("Solver: bSB (singlepass)\n")
+        for stage, seconds in durations.items():
+            stream.write(f"{stage}: {seconds:.6f} s\n")
+
+
+if __name__ == "__main__":
+    main()

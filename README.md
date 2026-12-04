@@ -43,7 +43,7 @@ The output directory contains `SB_raw_results.csv` (one row per run), `SB_compar
 | File or collection | Contents |
 | --- | --- |
 | [compare.py](compare.py) | Loads instances, runs the selected solvers, scores their final objectives and writes the tables. |
-| [PLSB.py](solvers/PLSB.py) · [SB.py](solvers/SB.py) · [tesb.py](solvers/tesb.py) | Standalone implementations of PLbSB/PLdSB, bSB/dSB and TEbSB/TEdSB, respectively. Each accepts `--help`. |
+| [PLSB.py](solvers/PLSB.py) · [SB.py](solvers/SB.py) · [tesb.py](solvers/tesb.py) | Standalone implementations of PLbSB/PLdSB, bSB/dSB and TEbSB/TEdSB, respectively. Each accepts `--help`. The [package initializer](solvers/__init__.py) identifies the solver modules as a Python package. |
 | [Gset](data/benchmarks/gset_benchmark) | 71 weighted Max-Cut graphs. Each `G<number>` file contains one graph. |
 | [Beasley](data/benchmarks/beasley) | 60 sparse QUBO instances. In `bqp<size>-<index>.sparse`, `size` is the number of binary variables. The driver uses the minimization convention. |
 | [K2000](data/benchmarks/k2000/WK2000_1.rud) | The weighted complete graph on 2,000 vertices, stored as `WK2000_1.rud`. |
@@ -60,12 +60,12 @@ Both workflows start from aligned reads and unphased heterozygous SNP calls for 
 | `chr22.bam` and [chr22.bam.bai](data/chr22/chr22.bam.bai) | Read alignments and their coordinate index. The command below assembles the BAM from 18 release parts. |
 | [chr22.input.vcf](data/chr22/chr22.input.vcf) | Unphased SNP calls. Extraction reads the alleles at these positions from the BAM. |
 | [chr22.phased_snps.vcf.gz](data/chr22/chr22.phased_snps.vcf.gz) | Phased HG002 genotypes distributed with the QHap benchmark. The evaluator uses these as the gold standard after phasing. |
-| [inputs.json](data/chr22/inputs.json) | Source revision, download URLs, file sizes and SHA-256 checksums for restoring the inputs. |
+| [inputs.json](data/chr22/inputs.json) · [fetch_chr22.py](data/chr22/fetch_chr22.py) | The manifest records the source revision, download URLs, file sizes and SHA-256 checksums. The script restores and verifies the BAM using this manifest. |
 
 Restore the BAM once. The fetch script verifies each part, the assembled BAM and the three accompanying files. If you already have the 18 parts from the [chr22 release](https://github.com/Zr1311/PLSB/releases/tag/chr22-data-v1), pass `--parts-dir PATH` to assemble them locally.
 
 ```bash
-python QHap/fetch_chr22.py
+python data/chr22/fetch_chr22.py
 ```
 
 Choose one of the four commands below. The **iterative** workflow retains QHap-fast’s repeated graph partitioning and fragment-based correction. The **single-pass** workflow solves each component once and then flips genomic prefixes that increase the cut value. Within each workflow, the two commands select the bSB or PLbSB solver.
@@ -77,7 +77,7 @@ python QHap/singlepass/bSB/run.py --output outputs/singlepass-bsb
 python QHap/singlepass/PLbSB/run.py --output outputs/singlepass-plbsb
 ```
 
-Use a new output directory for each run. Defaults are seed 666, 128 trajectories per solve and eight extraction workers. Each solve uses 500 iterations for a component with fewer than 5,000 SNPs and 1,000 iterations for one with 5,000 or more. To run all four combinations twice at the same seed, use `python QHap/run.py --repeats 2 --output outputs/chr22-all`.
+Use a new output directory for each run. Defaults are seed 666, 128 trajectories per solve and eight extraction workers. Each solve uses 500 iterations for a component with fewer than 5,000 SNPs and 1,000 iterations for one with 5,000 or more. Any entry point accepts `--all` to run the four combinations. For two repetitions per combination at the same seed, use `python QHap/iterative/PLbSB/run.py --all --repeats 2 --output outputs/chr22-all`.
 
 **Using your own inputs.** Pass `--bam` and `--vcf` to any of the four entry points. To score the inferred haplotypes, also supply `--truth` and `--chrom` for the same sample, assembly and chromosome.
 
@@ -91,7 +91,7 @@ python QHap/singlepass/PLbSB/run.py --bam sample.bam --vcf sample.snps.vcf.gz \
 With the bundled inputs, each entry point writes the inferred haplotypes to `phasing_output/phased.vcf` and automatically compares them with `data/chr22/chr22.phased_snps.vcf.gz`. To score an existing phased VCF separately, run the evaluator directly.
 
 ```bash
-python QHap/evaluate.py \
+python QHap/singlepass/PLbSB/evaluate.py \
   --phased outputs/singlepass-plbsb/phasing_output/phased.vcf \
   --truth data/chr22/chr22.phased_snps.vcf.gz \
   --chrom chr22 --truth-gt-mode gt \
@@ -141,21 +141,19 @@ QHap/
     └── bSB/
 ```
 
-| Path under `QHap/` | Role |
-| --- | --- |
-| [fetch_chr22.py](QHap/fetch_chr22.py) · [run.py](QHap/run.py) | Restore the benchmark alignment and launch one or more phasing runs, respectively. |
-| [extractHAIRS.py](QHap/extractHAIRS.py) | Extracts read fragments carrying allele observations at input SNPs. |
-| [phase.py](QHap/phase.py) · [observations.py](QHap/observations.py) · [graph.py](QHap/graph.py) | `phase.py` orchestrates phasing. `observations.py` builds the read-by-SNP observations and initial allele assignments. `graph.py` calculates edge weights and finds connected components. |
-| [phasing_io.py](QHap/phasing_io.py) · [evaluate.py](QHap/evaluate.py) | Convert graph edges to a solver matrix and write phased VCFs (`phasing_io.py`). Score those VCFs against the gold standard (`evaluate.py`). |
-| [coupling_product.py](QHap/coupling_product.py) · [ordered_spmm.py](QHap/ordered_spmm.py) | Compute sparse coupling products on CPU or GPU. The GPU kernel in `ordered_spmm.py` sums each row in a fixed order. |
-| [iterative/workflow.py](QHap/iterative/workflow.py) · [partition.py](QHap/iterative/partition.py) · [phasing_post_processing.py](QHap/iterative/phasing_post_processing.py) | Run the outer partitioning rounds, solve and score one partition, and correct the resulting phase calls using read fragments, respectively. |
-| [singlepass/workflow.py](QHap/singlepass/workflow.py) · [prefix_refinement.py](QHap/singlepass/prefix_refinement.py) | Solve each component once and refine the partition by genomic-prefix flips selected by cut gain. |
-| [iterative/bSB](QHap/iterative/bSB) · [iterative/PLbSB](QHap/iterative/PLbSB) · [singlepass/bSB](QHap/singlepass/bSB) · [singlepass/PLbSB](QHap/singlepass/PLbSB) | Each directory has a `run.py` entry point and a `solver.py`. The iterative pair implements QHap’s ballistic update and its phase-leading variant. The single-pass pair connects the native solvers in `solvers/` to the SNP graph. |
+Each method directory contains the six files below. The example links open the [iterative PLbSB implementation](QHap/iterative/PLbSB). The same filenames are used for [iterative bSB](QHap/iterative/bSB), [single-pass PLbSB](QHap/singlepass/PLbSB) and [single-pass bSB](QHap/singlepass/bSB).
 
-The `__init__.py` files mark the [solvers](solvers/__init__.py) and [QHap](QHap/__init__.py) packages and expose `process_blocks` for the [iterative](QHap/iterative/__init__.py) and [single-pass](QHap/singlepass/__init__.py) workflows.
+| File in each method directory | Role |
+| --- | --- |
+| [run.py](QHap/iterative/PLbSB/run.py) | Run this method from BAM or fragments, record stage timings, and score the output if a truth VCF is available. |
+| [extractHAIRS.py](QHap/iterative/PLbSB/extractHAIRS.py) | Read the alignments at input SNPs and write the alleles observed together on each read. |
+| [graph.py](QHap/iterative/PLbSB/graph.py) | Build the weighted SNP graph from those observations, find its connected components, and write inferred phases to VCF. |
+| [phase.py](QHap/iterative/PLbSB/phase.py) | Phase the components. The iterative workflows repeat partitioning and apply fragment-based correction. The single-pass workflows solve each component once and refine genomic prefixes. |
+| [solver.py](QHap/iterative/PLbSB/solver.py) | Run the selected ballistic solver on a component and score the candidate partitions. The single-pass implementations use the native [bSB](solvers/SB.py) or [PLbSB](solvers/PLSB.py) solver. |
+| [evaluate.py](QHap/iterative/PLbSB/evaluate.py) | Compare a phased VCF with the gold standard and report blockwise and chromosome-wide errors. All four directories use the same evaluator. |
 
 ## Data sources and checksums
 
-Run `sha256sum -c data/SHA256SUMS` from the repository root to verify the bundled files against [their checksums](data/SHA256SUMS). Git preserves the data bytes using [.gitattributes](.gitattributes). [.gitignore](.gitignore) excludes local environments, the restored BAM and generated run outputs.
+Run `sha256sum -c data/SHA256SUMS` from the repository root to verify the bundled datasets against [their checksums](data/SHA256SUMS). Git preserves the data bytes using [.gitattributes](.gitattributes). [.gitignore](.gitignore) excludes local environments, the restored BAM and generated run outputs.
 
 Benchmark instances come from [Gset](https://web.stanford.edu/~yyye/yyye/Gset/), [Beasley’s OR-Library](https://people.brunel.ac.uk/~mastjjb/jeb/orlib/bqpinfo.html) and [the K2000 collection](https://github.com/hariby/SA-complete-graph). The phasing code and chromosome 22 inputs are adapted from [QHap](https://github.com/Zr1311/QHap). Upstream notices accompany [QHap](QHap/LICENSE) and [K2000](licenses/K2000-MIT.txt).
